@@ -1,5 +1,6 @@
 from django.core.management.base import BaseCommand
 from ...models import Vessel
+from django.db.models import F
 import threading
 
 
@@ -7,31 +8,30 @@ class Command(BaseCommand):
     help = "Simulate condition when withdrawing refrigerant from a vessel."
 
     def handle(self, *args, **kwargs):
-        Vessel.objects.create(name="Test Vessel", content=50.0)
+        vessel = Vessel.objects.create(name="Test Vessel", content=50)
         self.stdout.write("Simulating condition...")
-        self.run_simulation()
+        self.run_simulation(vessel.id)
 
-    def run_simulation(self):
+    def run_simulation(self, vessel_id):
         barrier = threading.Barrier(2)
 
-        def user1():
+        def withdraw(amount: int):
             barrier.wait()
-            vessel = Vessel.objects.get(id=1)
-            vessel.content -= 10.0
-            vessel.save()
+            updated = Vessel.objects.filter(
+                id=vessel_id,
+                content__gte=amount
+            ).update(content=F("content") - amount)
 
-        def user2():
-            barrier.wait()
-            vessel = Vessel.objects.get(id=1)
-            vessel.content -= 10.0
-            vessel.save()
+            if not updated:
+                self.stdout.write(f"Vessel bevat {Vessel.objects.get(id=vessel_id).content} kg, kan niet {amount} kg eruit halen.")
+            
 
-        t1 = threading.Thread(target=user1)
-        t2 = threading.Thread(target=user2)
+        t1 = threading.Thread(target=withdraw, kwargs={"amount": 10})
+        t2 = threading.Thread(target=withdraw, kwargs={"amount": 10})
         t1.start()
         t2.start()
         t1.join()
         t2.join()
 
-        vessel = Vessel.objects.get(id=1)
+        vessel = Vessel.objects.get(id=vessel_id)
         self.stdout.write(f"Remaining content: {vessel.content} kg")
